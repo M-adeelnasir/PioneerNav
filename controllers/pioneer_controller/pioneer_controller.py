@@ -8,49 +8,48 @@ timestep = int(robot.getBasicTimeStep())
 
 control = RobotControl(robot)
 
-print("Maximum motor speed:", control.max_speed)
+# Desired robot velocity
+v = 0.3
+omega = 0.5
+
+# Calculate wheel velocities
+left_speed, right_speed = (
+    control.kinematics.inverse_kinematics(
+        v, omega
+    )
+)
+
+print("Desired linear velocity:", v)
+print("Desired angular velocity:", omega)
+
+print(f"Left wheel: {left_speed:.4f} rad/s")
+print(f"Right wheel: {right_speed:.4f} rad/s")
+
+# Verify using forward kinematics
+predicted_v, predicted_omega = (
+    control.kinematics.forward_kinematics(
+        left_speed,
+        right_speed
+    )
+)
+
+print("Predicted linear velocity:", predicted_v)
+print("Predicted angular velocity:", predicted_omega)
 
 start_time = robot.getTime()
 
-previous_state = None
+stopped = False
+
+control.set_velocity(v, omega)
 
 while robot.step(timestep) != -1:
 
     elapsed = robot.getTime() - start_time
 
-    if elapsed < 3.0:
+    if elapsed >= 3.0 and not stopped:
 
-        state = "FORWARD"
-        control.move_forward(2.0)
-
-    elif elapsed < 5.0:
-
-        state = "ROTATE_LEFT"
-        control.rotate_left(2.0)
-
-    elif elapsed < 8.0:
-
-        state = "FORWARD"
-        control.move_forward(2.0)
-
-    elif elapsed < 10.0:
-
-        state = "ROTATE_RIGHT"
-        control.rotate_right(2.0)
-
-    elif elapsed < 13.0:
-
-        state = "BACKWARD"
-        control.move_backward(2.0)
-
-    else:
-
-        state = "STOPPED"
         control.stop()
 
-    # Log only when the robot changes state
-    if state != previous_state:
+        stopped = True
 
-        print(f"Time: {elapsed:.2f} | State: {state}")
-
-        previous_state = state
+        print("Robot stopped")
