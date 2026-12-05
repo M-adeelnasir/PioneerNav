@@ -1,7 +1,11 @@
 
+import math
+
 from controller import Robot
 from robot_control import RobotControl
 from wheel_encoders import WheelEncoders
+from odometry import Odometry
+
 
 robot = Robot()
 
@@ -14,52 +18,72 @@ encoders = WheelEncoders(
     timestep
 )
 
-# Wait for the first encoder measurement
+odometry = Odometry(
+    wheel_separation=0.33
+)
+
+# Wait for initial encoder measurements
 if robot.step(timestep) != -1:
 
     encoders.update()
 
-    total_left = 0.0
-    total_right = 0.0
-
     start_time = robot.getTime()
     last_log = start_time
 
-    stopped = False
+    previous_state = None
 
-    control.move_forward(2.0)
+    control.set_velocity(0.2, 0.0)
 
     while robot.step(timestep) != -1:
 
         now = robot.getTime()
         elapsed = now - start_time
 
-        # Read latest wheel displacements
+        # Step 1: Read wheel displacements
         distance_left, distance_right = encoders.update()
 
-        # Accumulate signed wheel displacements
-        total_left += distance_left
-        total_right += distance_right
+        # Step 2: Estimate robot pose
+        x, y, theta = odometry.update(
+            distance_left,
+            distance_right
+        )
 
-        left_angle, right_angle = encoders.get_angles()
+        # Step 3: Control robot movement
+        if elapsed < 2.0:
 
-        # Stop after 3 simulation seconds
-        if elapsed >= 3.0 and not stopped:
+            state = "FORWARD"
+            control.set_velocity(0.2, 0.0)
 
+        elif elapsed < 4.0:
+
+            state = "ROTATE_LEFT"
+            control.set_velocity(0.0, 0.5)
+
+        elif elapsed < 6.0:
+
+            state = "FORWARD"
+            control.set_velocity(0.2, 0.0)
+
+        else:
+
+            state = "STOPPED"
             control.stop()
-            stopped = True
 
-            print("Robot stopped")
+        # Log state changes
+        if state != previous_state:
 
-        # Print measurements every 0.5 seconds
+            print(f"\nState: {state}")
+
+            previous_state = state
+
+        # Step 4: Log estimated pose every 0.5s
         if now - last_log >= 0.5:
 
             print(
-                f"Time: {elapsed:.2f} s | "
-                f"Left angle: {left_angle:.4f} rad | "
-                f"Right angle: {right_angle:.4f} rad | "
-                f"Left displacement: {total_left:.4f} m | "
-                f"Right displacement: {total_right:.4f} m"
+                f"Time: {elapsed:.2f}s | "
+                f"X: {x:.4f}m | "
+                f"Y: {y:.4f}m | "
+                f"Theta: {math.degrees(theta):.2f} deg"
             )
 
             last_log = now
