@@ -8,6 +8,7 @@ from wheel_encoders import WheelEncoders
 from odometry import Odometry
 from ground_truth import GroundTruth
 from trajectory_logger import TrajectoryLogger
+from encoder_noise import EncoderNoise
 
 
 robot = Supervisor()
@@ -18,32 +19,61 @@ control = RobotControl(robot)
 
 encoders = WheelEncoders(robot, timestep)
 
-odometry = Odometry(
+ground_truth = GroundTruth(robot)
+
+
+# Independent odometry instances
+clean_odometry = Odometry(
     wheel_separation=0.33
 )
 
-ground_truth = GroundTruth(robot)
+noisy_odometry = Odometry(
+    wheel_separation=0.33
+)
 
-logger = TrajectoryLogger()
 
-previous_state = None
+# Configure artificial measurement noise
+encoder_noise = EncoderNoise(
+    wheel_radius=0.0975,
+    mean=0.0,
+    std_dev=0.02,
+    seed=42
+)
+
+
+# Independent trajectory loggers
+clean_logger = TrajectoryLogger(
+    filename="trajectory.csv"
+)
+
+noisy_logger = TrajectoryLogger(
+    filename="noisy_trajectory.csv"
+)
+
 
 try:
 
-    # Wait for the first simulation measurement
     if robot.step(timestep) != -1:
 
-        # Initialize both reference systems
         encoders.update()
+
         ground_truth.initialize()
 
         start_time = robot.getTime()
         last_log = start_time
 
-        logger.log(
+        true_pose = ground_truth.get_pose()
+
+        clean_logger.log(
             0.0,
-            odometry.get_pose(),
-            ground_truth.get_pose()
+            clean_odometry.get_pose(),
+            true_pose
+        )
+
+        noisy_logger.log(
+            0.0,
+            noisy_odometry.get_pose(),
+            true_pose
         )
 
         control.set_velocity(0.2, 0.0)
@@ -53,87 +83,93 @@ try:
             now = robot.getTime()
             elapsed = now - start_time
 
-            # 1. Read wheel displacements
+            # 1. Read original encoder measurements
             distance_left, distance_right = (
                 encoders.update()
             )
 
-            # 2. Calculate estimated robot pose
-            estimated_pose = odometry.update(
+            # 2. Calculate clean odometry
+            clean_pose = clean_odometry.update(
                 distance_left,
                 distance_right
             )
 
-            # 3. Obtain actual simulated pose
+            # 3. Generate noisy measurements
+            noisy_left, noisy_right = (
+                encoder_noise.apply(
+                    distance_left,
+                    distance_right
+                )
+            )
+
+            # 4. Calculate noisy odometry
+            noisy_pose = noisy_odometry.update(
+                noisy_left,
+                noisy_right
+            )
+
+            # 5. Read actual simulated pose
             true_pose = ground_truth.get_pose()
 
-            # 4. Record both measurements
-            logger.log(
+            # 6. Record synchronized measurements
+            clean_logger.log(
                 elapsed,
-                estimated_pose,
+                clean_pose,
                 true_pose
             )
 
-            # 5. Execute movement sequence
+            noisy_logger.log(
+                elapsed,
+                noisy_pose,
+                true_pose
+            )
+
+            # 7. Execute robot movement
             if elapsed < 2.0:
 
-                state = "FORWARD"
                 control.set_velocity(0.2, 0.0)
 
             elif elapsed < 6.0:
 
-                state = "CURVED_MOVEMENT"
                 control.set_velocity(0.2, 0.5)
 
             elif elapsed < 8.0:
 
-                state = "FORWARD"
                 control.set_velocity(0.2, 0.0)
 
             else:
 
-                state = "STOPPED"
                 control.stop()
 
-            if state != previous_state:
-
-                print(f"\nState: {state}")
-
-                previous_state = state
-
-            # 6. Display both poses
+            # 8. Print estimation errors
             if now - last_log >= 0.5:
 
-                x, y, theta = estimated_pose
+                clean_error = math.hypot(
+                    clean_pose[0] - true_pose[0],
+                    clean_pose[1] - true_pose[1]
+                )
 
-                tx, ty, tt = true_pose
-
-                print(f"\nTime: {elapsed:.2f}s")
-
-                print(
-                    f"Odometry: "
-                    f"x={x:.4f}, "
-                    f"y={y:.4f}, "
-                    f"theta={math.degrees(theta):.2f}"
+                noisy_error = math.hypot(
+                    noisy_pose[0] - true_pose[0],
+                    noisy_pose[1] - true_pose[1]
                 )
 
                 print(
-                    f"Ground truth: "
-                    f"x={tx:.4f}, "
-                    f"y={ty:.4f}, "
-                    f"theta={math.degrees(tt):.2f}"
+                    f"Time: {elapsed:.2f}s | "
+                    f"Clean error: {clean_error:.4f}m | "
+                    f"Noisy error: {noisy_error:.4f}m"
                 )
 
                 last_log = now
 
             if elapsed >= 10.0:
 
-                print("Experiment completed")
-
+                print("Noise experiment completed")
                 break
 
 finally:
 
-    logger.close()
+    clean_logger.close()
+    noisy_logger.close()
 
-    print("Trajectory saved:", logger.file_path)
+    print("Both trajectories saved")

@@ -5,7 +5,7 @@ from pathlib import Path
 
 class TrajectoryLogger:
 
-    def __init__(self):
+    def __init__(self,filename="trajectory.csv"):
 
         project_root = Path(__file__).resolve().parents[2]
 
@@ -17,7 +17,7 @@ class TrajectoryLogger:
         )
 
         self.file_path = (
-            self.data_directory / "trajectory.csv"
+            self.data_directory / filename
         )
 
         self.file = self.file_path.open(
