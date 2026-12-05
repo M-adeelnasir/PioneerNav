@@ -7,7 +7,6 @@ class TrajectoryLogger:
 
     def __init__(self):
 
-        # Locate the root of our PioneerNav project
         project_root = Path(__file__).resolve().parents[2]
 
         self.data_directory = project_root / "data"
@@ -29,21 +28,22 @@ class TrajectoryLogger:
 
         self.writer = csv.writer(self.file)
 
-        # Write CSV column names
         self.writer.writerow([
             "time",
             "x",
             "y",
-            "theta"
+            "theta",
+            "true_x",
+            "true_y",
+            "true_theta"
         ])
 
-    def log(self, time, x, y, theta):
+    def log(self, time, estimated_pose, true_pose):
 
         self.writer.writerow([
             time,
-            x,
-            y,
-            theta
+            *estimated_pose,
+            *true_pose
         ])
 
         self.file.flush()

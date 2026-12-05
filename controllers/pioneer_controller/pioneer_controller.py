@@ -1,27 +1,28 @@
 
 import math
 
-from controller import Robot
+from controller import Supervisor
+
 from robot_control import RobotControl
 from wheel_encoders import WheelEncoders
 from odometry import Odometry
+from ground_truth import GroundTruth
 from trajectory_logger import TrajectoryLogger
 
 
-robot = Robot()
+robot = Supervisor()
 
 timestep = int(robot.getBasicTimeStep())
 
 control = RobotControl(robot)
 
-encoders = WheelEncoders(
-    robot,
-    timestep
-)
+encoders = WheelEncoders(robot, timestep)
 
 odometry = Odometry(
     wheel_separation=0.33
 )
+
+ground_truth = GroundTruth(robot)
 
 logger = TrajectoryLogger()
 
@@ -29,15 +30,21 @@ previous_state = None
 
 try:
 
-    # Wait for the first encoder measurement
+    # Wait for the first simulation measurement
     if robot.step(timestep) != -1:
 
+        # Initialize both reference systems
         encoders.update()
+        ground_truth.initialize()
 
         start_time = robot.getTime()
         last_log = start_time
 
-        logger.log(0.0, *odometry.get_pose())
+        logger.log(
+            0.0,
+            odometry.get_pose(),
+            ground_truth.get_pose()
+        )
 
         control.set_velocity(0.2, 0.0)
 
@@ -51,21 +58,23 @@ try:
                 encoders.update()
             )
 
-            # 2. Estimate current robot pose
-            x, y, theta = odometry.update(
+            # 2. Calculate estimated robot pose
+            estimated_pose = odometry.update(
                 distance_left,
                 distance_right
             )
 
-            # 3. Record the estimated pose
+            # 3. Obtain actual simulated pose
+            true_pose = ground_truth.get_pose()
+
+            # 4. Record both measurements
             logger.log(
                 elapsed,
-                x,
-                y,
-                theta
+                estimated_pose,
+                true_pose
             )
 
-            # 4. Control robot movement
+            # 5. Execute movement sequence
             if elapsed < 2.0:
 
                 state = "FORWARD"
@@ -86,32 +95,45 @@ try:
                 state = "STOPPED"
                 control.stop()
 
-            # Log state changes
             if state != previous_state:
 
-                print(f"State: {state}")
+                print(f"\nState: {state}")
 
                 previous_state = state
 
-            # Display pose every 0.5 seconds
+            # 6. Display both poses
             if now - last_log >= 0.5:
 
+                x, y, theta = estimated_pose
+
+                tx, ty, tt = true_pose
+
+                print(f"\nTime: {elapsed:.2f}s")
+
                 print(
-                    f"Time: {elapsed:.2f}s | "
-                    f"X: {x:.4f}m | "
-                    f"Y: {y:.4f}m | "
-                    f"Theta: {math.degrees(theta):.2f} deg"
+                    f"Odometry: "
+                    f"x={x:.4f}, "
+                    f"y={y:.4f}, "
+                    f"theta={math.degrees(theta):.2f}"
+                )
+
+                print(
+                    f"Ground truth: "
+                    f"x={tx:.4f}, "
+                    f"y={ty:.4f}, "
+                    f"theta={math.degrees(tt):.2f}"
                 )
 
                 last_log = now
 
-            # Allow the robot to settle after stopping
             if elapsed >= 10.0:
 
-                print("Trajectory recording completed")
+                print("Experiment completed")
+
                 break
 
 finally:
 
     logger.close()
+
     print("Trajectory saved:", logger.file_path)
