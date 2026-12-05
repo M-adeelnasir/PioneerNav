@@ -5,6 +5,7 @@ from controller import Robot
 from robot_control import RobotControl
 from wheel_encoders import WheelEncoders
 from odometry import Odometry
+from trajectory_logger import TrajectoryLogger
 
 
 robot = Robot()
@@ -22,68 +23,95 @@ odometry = Odometry(
     wheel_separation=0.33
 )
 
-# Wait for initial encoder measurements
-if robot.step(timestep) != -1:
+logger = TrajectoryLogger()
 
-    encoders.update()
+previous_state = None
 
-    start_time = robot.getTime()
-    last_log = start_time
+try:
 
-    previous_state = None
+    # Wait for the first encoder measurement
+    if robot.step(timestep) != -1:
 
-    control.set_velocity(0.2, 0.0)
+        encoders.update()
 
-    while robot.step(timestep) != -1:
+        start_time = robot.getTime()
+        last_log = start_time
 
-        now = robot.getTime()
-        elapsed = now - start_time
+        logger.log(0.0, *odometry.get_pose())
 
-        # Step 1: Read wheel displacements
-        distance_left, distance_right = encoders.update()
+        control.set_velocity(0.2, 0.0)
 
-        # Step 2: Estimate robot pose
-        x, y, theta = odometry.update(
-            distance_left,
-            distance_right
-        )
+        while robot.step(timestep) != -1:
 
-        # Step 3: Control robot movement
-        if elapsed < 2.0:
+            now = robot.getTime()
+            elapsed = now - start_time
 
-            state = "FORWARD"
-            control.set_velocity(0.2, 0.0)
-
-        elif elapsed < 4.0:
-
-            state = "ROTATE_LEFT"
-            control.set_velocity(0.0, 0.5)
-
-        elif elapsed < 6.0:
-
-            state = "FORWARD"
-            control.set_velocity(0.2, 0.0)
-
-        else:
-
-            state = "STOPPED"
-            control.stop()
-
-        # Log state changes
-        if state != previous_state:
-
-            print(f"\nState: {state}")
-
-            previous_state = state
-
-        # Step 4: Log estimated pose every 0.5s
-        if now - last_log >= 0.5:
-
-            print(
-                f"Time: {elapsed:.2f}s | "
-                f"X: {x:.4f}m | "
-                f"Y: {y:.4f}m | "
-                f"Theta: {math.degrees(theta):.2f} deg"
+            # 1. Read wheel displacements
+            distance_left, distance_right = (
+                encoders.update()
             )
 
-            last_log = now
+            # 2. Estimate current robot pose
+            x, y, theta = odometry.update(
+                distance_left,
+                distance_right
+            )
+
+            # 3. Record the estimated pose
+            logger.log(
+                elapsed,
+                x,
+                y,
+                theta
+            )
+
+            # 4. Control robot movement
+            if elapsed < 2.0:
+
+                state = "FORWARD"
+                control.set_velocity(0.2, 0.0)
+
+            elif elapsed < 6.0:
+
+                state = "CURVED_MOVEMENT"
+                control.set_velocity(0.2, 0.5)
+
+            elif elapsed < 8.0:
+
+                state = "FORWARD"
+                control.set_velocity(0.2, 0.0)
+
+            else:
+
+                state = "STOPPED"
+                control.stop()
+
+            # Log state changes
+            if state != previous_state:
+
+                print(f"State: {state}")
+
+                previous_state = state
+
+            # Display pose every 0.5 seconds
+            if now - last_log >= 0.5:
+
+                print(
+                    f"Time: {elapsed:.2f}s | "
+                    f"X: {x:.4f}m | "
+                    f"Y: {y:.4f}m | "
+                    f"Theta: {math.degrees(theta):.2f} deg"
+                )
+
+                last_log = now
+
+            # Allow the robot to settle after stopping
+            if elapsed >= 10.0:
+
+                print("Trajectory recording completed")
+                break
+
+finally:
+
+    logger.close()
+    print("Trajectory saved:", logger.file_path)
