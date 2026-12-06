@@ -1,6 +1,5 @@
 
 import csv
-import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -10,78 +9,96 @@ project_root = Path(__file__).resolve().parent
 
 file_path = project_root / "data" / "trajectory.csv"
 
-times = []
-x_positions = []
-y_positions = []
-orientations = []
+estimated_x = []
+estimated_y = []
 
-# Read recorded odometry data
+true_x = []
+true_y = []
+
 with file_path.open("r", encoding="utf-8") as file:
 
     reader = csv.DictReader(file)
 
     for row in reader:
 
-        times.append(float(row["time"]))
-        x_positions.append(float(row["x"]))
-        y_positions.append(float(row["y"]))
-        orientations.append(float(row["theta"]))
+        estimated_x.append(float(row["x"]))
+        estimated_y.append(float(row["y"]))
 
-# Create trajectory plot
-plt.figure(figsize=(9, 8))
+        true_x.append(float(row["true_x"]))
+        true_y.append(float(row["true_y"]))
 
+
+plt.figure(figsize=(10, 8))
+
+# Ground truth trajectory
 plt.plot(
-    x_positions,
-    y_positions,
-    label="Odometry trajectory",
-    linewidth=2
+    true_x,
+    true_y,
+    color="green",
+    linewidth=3,
+    label="Ground Truth"
 )
 
-# Mark starting position
+# Odometry trajectory
+plt.plot(
+    estimated_x,
+    estimated_y,
+    color="blue",
+    linestyle="--",
+    linewidth=2,
+    label="Wheel Odometry"
+)
+
+# Starting position
 plt.scatter(
-    x_positions[0],
-    y_positions[0],
-    color="green",
-    s=80,
+    true_x[0],
+    true_y[0],
+    color="black",
+    s=70,
     label="Start"
 )
 
-# Mark ending position
+# Final positions
 plt.scatter(
-    x_positions[-1],
-    y_positions[-1],
-    color="red",
+    true_x[-1],
+    true_y[-1],
+    color="green",
     s=80,
-    label="End"
+    label="True End"
 )
 
-# Visualize robot orientation at intervals
-for i in range(0, len(x_positions), 25):
+plt.scatter(
+    estimated_x[-1],
+    estimated_y[-1],
+    color="blue",
+    s=80,
+    label="Estimated End"
+)
 
-    theta = orientations[i]
-
-    plt.arrow(
-        x_positions[i],
-        y_positions[i],
-        0.05 * math.cos(theta),
-        0.05 * math.sin(theta),
-        head_width=0.02,
-        color="orange",
-        length_includes_head=True
-    )
+# Visualize the final position error
+plt.plot(
+    [true_x[-1], estimated_x[-1]],
+    [true_y[-1], estimated_y[-1]],
+    color="red",
+    linestyle=":",
+    linewidth=2,
+    label="Final Position Error"
+)
 
 plt.xlabel("X position (meters)")
 plt.ylabel("Y position (meters)")
-plt.title("PioneerNav - Estimated Robot Trajectory")
+
+plt.title(
+    "PioneerNav - Ground Truth vs Wheel Odometry"
+)
 
 plt.axis("equal")
 plt.grid(True)
 plt.legend()
 plt.tight_layout()
 
-# Save the visualization
 plt.savefig(
-    project_root / "data" / "trajectory.png",
+    project_root / "data" / "trajectory_comparison.png",
     dpi=150
 )
 

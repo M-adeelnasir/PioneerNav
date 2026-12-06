@@ -1,3 +1,8 @@
+# from capture_lidar import capture_scan
+
+# capture_scan()
+# raise SystemExit
+
 
 import math
 
