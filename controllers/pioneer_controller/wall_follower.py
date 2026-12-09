@@ -1,10 +1,7 @@
 
 import math
 
-from proportional_controller import (
-    ProportionalController
-)
-
+from pid_controller import PIDController
 
 class WallFollower:
 
@@ -12,16 +9,21 @@ class WallFollower:
         self,
         desired_distance=0.8,
         forward_speed=0.15,
-        kp=1.5
+        kp=1.5,
+        ki=0.1,
+        kd=0.5
     ):
 
         self.desired_distance = desired_distance
         self.forward_speed = forward_speed
 
-        self.controller = ProportionalController(
+        self.controller = PIDController(
             kp=kp,
-            min_output=-0.8,
-            max_output=0.8
+            ki=ki,
+            kd=kd,
+            integral_limit=1.0,
+            output_limit=0.8,
+            alpha=0.8
         )
 
     def get_right_distance(self, lidar):
@@ -62,18 +64,22 @@ class WallFollower:
 
         return distance
 
-    def decide(self, lidar):
+    def decide(self, lidar, dt):
 
         right_distance = self.get_right_distance(
             lidar
         )
 
         if right_distance is None:
+
+            self.controller.reset()
+
             return 0.0, 0.0, "WALL_UNKNOWN"
 
         omega = self.controller.compute(
             setpoint=self.desired_distance,
-            measurement=right_distance
+            measurement=right_distance,
+            dt=dt
         )
 
         return (
@@ -81,3 +87,6 @@ class WallFollower:
             omega,
             "FOLLOW_WALL"
         )
+
+    def reset(self):
+        self.controller.reset()
